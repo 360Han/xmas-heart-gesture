@@ -1117,10 +1117,18 @@
   }
 
   // 摄像头逐帧识别循环
+  var sendBusy = false, sendErrors = 0, framesSent = 0;
   function pumpCamera() {
     if (!gestureOn || !handsInstance) return;
-    if (camVideo.readyState >= 2 && handsReady) {
-      handsInstance.send({ image: camVideo }).catch(function () {});
+    // 必须等上一帧 send 完成再发下一帧，否则 MediaPipe 会堆积失败
+    if (!sendBusy && camVideo.readyState >= 2 && handsReady) {
+      sendBusy = true;
+      handsInstance.send({ image: camVideo }).then(function () {
+        sendBusy = false; framesSent++;
+      }).catch(function (e) {
+        sendBusy = false; sendErrors++;
+        setCamStatus("⚠ 帧处理失败(" + sendErrors + ")：" + String(e && e.message || e).slice(0, 50));
+      });
     }
     camRaf = requestAnimationFrame(pumpCamera);
   }
@@ -1202,8 +1210,8 @@
           }
         });
         handsInstance.setOptions({
-          maxNumHands: 1, modelComplexity: 0,
-          minDetectionConfidence: 0.6, minTrackingConfidence: 0.6
+          maxNumHands: 1, modelComplexity: 1,
+          minDetectionConfidence: 0.3, minTrackingConfidence: 0.3
         });
         handsInstance.onResults(onHandResults);
         await handsInstance.initialize();
