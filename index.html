@@ -938,7 +938,9 @@
   // 模型源选择：本机 localhost/file 用本地文件（离线可用）；
   // 手机经限速隧道访问时用国内 CDN（npmmirror，速度快且支持 CORS），避免 6MB 模型走隧道超时。
   var CDN_BASE = "https://registry.npmmirror.com/@mediapipe/hands/0.4.1675469240/files/";
-  var modelUseCDN = !(/^(localhost|127\.0\.0\.1)$/.test(location.hostname) || location.protocol === "file:");
+  // 只有走限速隧道域名时才用 CDN；本机/GitHub Pages 等正常 HTTPS 站点直接用同源模型文件（更快更稳）
+  var isTunnelHost = /pinggy|\.lhr\.life|trycloudflare/i.test(location.hostname);
+  var modelUseCDN = isTunnelHost;
   function modelUrl(file) { return (modelUseCDN ? CDN_BASE : "mediapipe/") + file; }
 
   // 载入脚本，多个 URL 依次尝试（容错回退）
