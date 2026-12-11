@@ -1204,17 +1204,27 @@
       // MediaPipe 用 Emscripten 全局单例：重复 new Hands 会抛
       // "Module.arguments has been replaced" 错误。务必只创建一次，之后复用。
       if (!handsInstance) {
-        handsInstance = new HandsCtor({
+        var inst = new HandsCtor({
           locateFile: function (file) {
             return modelUrl(file);
           }
         });
-        handsInstance.setOptions({
+        inst.setOptions({
           maxNumHands: 1, modelComplexity: 1,
           minDetectionConfidence: 0.3, minTrackingConfidence: 0.3
         });
-        handsInstance.onResults(onHandResults);
-        await handsInstance.initialize();
+        inst.onResults(onHandResults);
+        try {
+          await Promise.race([
+            inst.initialize(),
+            new Promise(function (_, rej) { setTimeout(function () { rej(new Error("模型初始化超时（20秒）")); }, 20000); })
+          ]);
+        } catch (ie) {
+          // 初始化失败：Emscripten 全局模块已损坏，无法在本页面重建，需刷新页面
+          inst = null;
+          throw new Error("__NEED_RELOAD__:" + (ie && ie.message || ie));
+        }
+        handsInstance = inst;
       }
       handsReady = true;
 
@@ -1227,6 +1237,7 @@
       btn.classList.add("active");
       btn.textContent = "🤖 关闭手势";
       setCamStatus("✦ 手势已启动");
+      sessionStorage.removeItem("gestureReloaded"); // 成功后清除标记，允许后续失败时再自动恢复一次
       camRaf = requestAnimationFrame(pumpCamera);
       gestureStarting = false;
       clearTimeout(gestureWatchdog);
@@ -1234,6 +1245,17 @@
       gestureStarting = false;
       clearTimeout(gestureWatchdog);
       var msg = String(err && err.message || err);
+      // 模型初始化失败会损坏 Emscripten 全局单例，本页无法恢复：自动刷新一次重试
+      if (msg.indexOf("__NEED_RELOAD__") === 0) {
+        var tried = sessionStorage.getItem("gestureReloaded");
+        if (!tried) {
+          sessionStorage.setItem("gestureReloaded", "1");
+          setCamStatus("⚠ 手势引擎需重置，正在自动刷新…");
+          setTimeout(function () { location.reload(); }, 1200);
+          return;
+        }
+        msg = msg.replace("__NEED_RELOAD__:", "");
+      }
       var detail;
       if (/Permission|denied|NotAllowed|permission/i.test(msg)) {
         detail = "摄像头权限被拒绝。请在浏览器地址栏允许摄像头访问后重试。<br>（页面需通过 localhost 或 HTTPS 打开，本地 file:// 可能被浏览器拦截）";
