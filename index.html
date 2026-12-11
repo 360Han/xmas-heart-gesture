@@ -1125,7 +1125,10 @@
   }
 
   // 启动手势：加载库 → 请求摄像头 → 初始化模型
+  var gestureStarting = false; // 防止初始化期间重复点击导致 Emscripten 模块冲突
   async function startGesture() {
+    if (gestureStarting) return;
+    gestureStarting = true;
     setCamStatus("正在加载手势模型…");
     // 前置检查安全上下文：手机通过局域网 http:// 打开时，浏览器直接禁用摄像头
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
@@ -1137,6 +1140,7 @@
         "• 手机上需要用 <b>https 链接</b> 打开才能用摄像头手势；<br>" +
         "• 手机若暂时没有 https 链接，仍可用触摸手势：双击烟花、三指重置、画圈旋转、拖拽缩放。"
       );
+      gestureStarting = false;
       return;
     }
     try {
@@ -1169,17 +1173,21 @@
       }
 
       setCamStatus("正在初始化模型…");
-      handsInstance = new HandsCtor({
-        locateFile: function (file) {
-          return modelUrl(file);
-        }
-      });
-      handsInstance.setOptions({
-        maxNumHands: 1, modelComplexity: 0,
-        minDetectionConfidence: 0.6, minTrackingConfidence: 0.6
-      });
-      handsInstance.onResults(onHandResults);
-      await handsInstance.initialize();
+      // MediaPipe 用 Emscripten 全局单例：重复 new Hands 会抛
+      // "Module.arguments has been replaced" 错误。务必只创建一次，之后复用。
+      if (!handsInstance) {
+        handsInstance = new HandsCtor({
+          locateFile: function (file) {
+            return modelUrl(file);
+          }
+        });
+        handsInstance.setOptions({
+          maxNumHands: 1, modelComplexity: 0,
+          minDetectionConfidence: 0.6, minTrackingConfidence: 0.6
+        });
+        handsInstance.onResults(onHandResults);
+        await handsInstance.initialize();
+      }
       handsReady = true;
 
       gestureOn = true;
@@ -1190,7 +1198,9 @@
       btn.textContent = "🤖 关闭手势";
       setCamStatus("✦ 手势已启动");
       camRaf = requestAnimationFrame(pumpCamera);
+      gestureStarting = false;
     } catch (err) {
+      gestureStarting = false;
       var msg = String(err && err.message || err);
       var detail;
       if (/Permission|denied|NotAllowed|permission/i.test(msg)) {
@@ -1220,8 +1230,7 @@
     cancelAnimationFrame(camRaf);
     if (camStream) { camStream.getTracks().forEach(function (t) { t.stop(); }); camStream = null; }
     if (camVideo) camVideo.srcObject = null;
-    if (handsInstance && handsInstance.close) { try { handsInstance.close(); } catch (e) {} }
-    handsInstance = null;
+    // 不 close Hands 实例：Emscripten 全局单例无法安全重建，保留以便再次开启时复用
     camPanel.classList.remove("show");
     gestureTipEl.classList.remove("show");
     var btn = document.getElementById("btnCam");
