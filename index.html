@@ -954,11 +954,12 @@
         var s = document.createElement("script");
         s.src = src; s.crossOrigin = "anonymous";
         var done = false;
+        function drop() { try { if (s.parentNode) s.parentNode.removeChild(s); } catch (e) {} }
         var timer = setTimeout(function () {
-          if (done) return; done = true; s.remove(); attempt();
+          if (done) return; done = true; drop(); attempt();
         }, timeoutMs || 12000);
         s.onload = function () { if (done) return; done = true; clearTimeout(timer); resolve(); };
-        s.onerror = function () { if (done) return; done = true; clearTimeout(timer); s.remove(); attempt(); };
+        s.onerror = function () { if (done) return; done = true; clearTimeout(timer); drop(); attempt(); };
         document.head.appendChild(s);
       }
       attempt();
@@ -1160,8 +1161,8 @@
       if (!HandsCtor) {
         // 优先用选定源，失败自动回退到另一源（本地 <-> CDN）
         var jsUrls = modelUseCDN
-          ? [CDN_BASE + "hands.js?v=" + Date.now(), "mediapipe/hands.js?v=" + Date.now()]
-          : ["mediapipe/hands.js?v=" + Date.now(), CDN_BASE + "hands.js?v=" + Date.now()];
+          ? [CDN_BASE + "hands.js", "mediapipe/hands.js"]
+          : ["mediapipe/hands.js", CDN_BASE + "hands.js"];
         await loadScriptMulti(jsUrls, 15000);
         if (!window.Hands) throw new Error("Hands 构造函数缺失");
         HandsCtor = window.Hands;
@@ -1264,6 +1265,7 @@
 
   // 预览窗画布尺寸随显示尺寸
   function sizeCamOverlay() {
+    if (!camWrap) return;
     var w = camWrap.clientWidth, h = camWrap.clientHeight;
     if (w && h) { camOverlay.width = Math.round(w * DPR); camOverlay.height = Math.round(h * DPR); }
   }
