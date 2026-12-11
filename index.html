@@ -1125,10 +1125,24 @@
 
   // 启动手势：加载库 → 请求摄像头 → 初始化模型
   var gestureStarting = false; // 防止初始化期间重复点击导致 Emscripten 模块冲突
+  var gestureWatchdog = 0;     // 启动超时兜底定时器
   async function startGesture() {
     if (gestureStarting) return;
     gestureStarting = true;
-    setCamStatus("正在加载手势模型…");
+    // 兜底：25秒后若仍卡住，自动解除锁定，避免一次卡死后再点按钮完全没反应
+    clearTimeout(gestureWatchdog);
+    gestureWatchdog = setTimeout(function () {
+      if (gestureStarting) {
+        gestureStarting = false;
+        setCamStatus("⚠ 启动超时，请再点一次「开启手势」");
+      }
+    }, 25000);
+    // 立即显示预览窗与状态，让用户能看到卡在哪一步（而不是点了没反应）
+    camPanel.classList.add("show");
+    document.getElementById("btnPreview").style.display = "";
+    document.getElementById("btnPreview").textContent = "👁 隐藏预览";
+    sizeCamOverlay();
+    setCamStatus("⏳ 正在加载手势模型…");
     // 前置检查安全上下文：手机通过局域网 http:// 打开时，浏览器直接禁用摄像头
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
       showCamError("⚠ 当前环境无法使用摄像头",
@@ -1152,10 +1166,15 @@
         if (!window.Hands) throw new Error("Hands 构造函数缺失");
         HandsCtor = window.Hands;
       }
-      setCamStatus("正在请求摄像头…");
-      camStream = await navigator.mediaDevices.getUserMedia({
-        video: { width: 640, height: 480, facingMode: "user" }, audio: false
-      });
+      setCamStatus("⏳ 正在请求摄像头…（请在弹窗点允许）");
+      camStream = await Promise.race([
+        navigator.mediaDevices.getUserMedia({
+          video: { width: 640, height: 480, facingMode: "user" }, audio: false
+        }),
+        new Promise(function (_, rej) {
+          setTimeout(function () { rej(new Error("摄像头请求超时（15秒），可能权限弹窗被拦截或未响应")); }, 15000);
+        })
+      ]);
       camVideo.srcObject = camStream;
       // 移动端 play() 常被新加载请求打断（AbortError），此时视频往往已在播放，忽略即可
       try { await camVideo.play(); } catch (pe) {
@@ -1200,8 +1219,10 @@
       setCamStatus("✦ 手势已启动");
       camRaf = requestAnimationFrame(pumpCamera);
       gestureStarting = false;
+      clearTimeout(gestureWatchdog);
     } catch (err) {
       gestureStarting = false;
+      clearTimeout(gestureWatchdog);
       var msg = String(err && err.message || err);
       var detail;
       if (/Permission|denied|NotAllowed|permission/i.test(msg)) {
