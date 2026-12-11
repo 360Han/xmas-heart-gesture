@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>手机手势自检</title>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; }
+  body { font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+    background: linear-gradient(160deg,#0a1030,#160b28); color:#e8f2ff; padding:22px; min-height:100vh; line-height:1.7; }
+  h1 { font-size:20px; margin-bottom:6px; }
+  .sub { font-size:12px; color:#8fb8e0; margin-bottom:18px; }
+  .item { background:rgba(255,255,255,.05); border:1px solid rgba(140,200,255,.18);
+    border-radius:12px; padding:12px 14px; margin-bottom:10px; font-size:13px; }
+  .item b { display:block; font-size:14px; margin-bottom:4px; }
+  .ok { color:#7dffc4; } .no { color:#ff9fb0; } .warn { color:#ffd97a; }
+  .val { color:#bcd8ff; font-size:12px; word-break:break-all; }
+  .big { font-size:15px; font-weight:600; margin:16px 0 8px; }
+  .tip { background:rgba(90,170,255,.1); border-left:3px solid #6cb8ff; padding:10px 12px;
+    border-radius:6px; font-size:13px; margin-bottom:10px; }
+  button { background:#2b7de9; color:#fff; border:0; border-radius:999px;
+    padding:10px 20px; font-size:14px; margin:6px 6px 6px 0; cursor:pointer; }
+</style>
+</head>
+<body>
+  <h1>📱 手机手势自检</h1>
+  <div class="sub">把这个页面发给技师/自己看诊断结果，判断手机能不能用手势</div>
+
+  <div class="item"><b>1. 网址协议</b><div id="r1" class="val">检测中…</div></div>
+  <div class="item"><b>2. 安全上下文（摄像头的前提）</b><div id="r2" class="val">检测中…</div></div>
+  <div class="item"><b>3. 摄像头 API 是否存在</b><div id="r3" class="val">检测中…</div></div>
+  <div class="item"><b>4. 浏览器类型</b><div id="r4" class="val">检测中…</div></div>
+  <div class="item"><b>5. 实测摄像头权限</b><div id="r5" class="val">点下面按钮测试</div></div>
+
+  <div class="big">结论与建议</div>
+  <div id="verdict" class="tip">检测中…</div>
+
+  <button onclick="testCam()">🔐 测试摄像头</button>
+  <button onclick="location.href='christmas-tree.html'">🎄 返回主页面</button>
+
+<script>
+  var ua = navigator.userAgent;
+  var isSecure = window.isSecureContext;
+  var hasAPI = !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
+  function set(id, cls, txt){ var e=document.getElementById(id); e.className='val '+cls; e.innerHTML=txt; }
+
+  set('r1','', location.protocol + ' // ' + location.hostname);
+  set('r2', isSecure?'ok':'no', isSecure ? '✅ 是（可用摄像头）' : '❌ 否（摄像头会被浏览器禁止）');
+  set('r3', hasAPI?'ok':'no', hasAPI ? '✅ 存在' : '❌ 不存在——通常是 http 页面导致');
+
+  var browser = '其他/未知';
+  if (/MicroMessenger/i.test(ua)) browser='微信内置浏览器';
+  else if (/QQ\//i.test(ua) || /QQBrowser/i.test(ua)) browser='QQ 浏览器';
+  else if (/UCBrowser/i.test(ua)) browser='UC 浏览器';
+  else if (/Chrome/i.test(ua) && !/Edg/i.test(ua)) browser='Chrome';
+  else if (/Safari/i.test(ua) && !/Chrome/i.test(ua)) browser='Safari';
+  else if (/Edg/i.test(ua)) browser='Edge';
+  set('r4','', browser);
+
+  var verdict = document.getElementById('verdict');
+  var msgs = [];
+  if (!isSecure || !hasAPI) {
+    msgs.push('<b class="no">当前环境用不了摄像头。</b>');
+    msgs.push('需要 <b>https://</b> 开头的安全网址，或本机 file://（各手机浏览器支持不一）。');
+  } else {
+    msgs.push('<b class="ok">环境合格</b>，可以点"测试摄像头"验证权限。');
+  }
+  if (browser==='微信内置浏览器' || browser==='QQ 浏览器' || browser==='UC 浏览器') {
+    msgs.push('<b class="warn">⚠ '+browser+' 内核对摄像头/手势支持差，强烈建议改用系统自带浏览器：</b>iPhone 用 Safari，安卓用 Chrome。');
+  }
+  verdict.innerHTML = msgs.join('<br>');
+
+  function testCam(){
+    var r5 = document.getElementById('r5');
+    if (!hasAPI) { r5.className='val no'; r5.textContent='❌ 无摄像头 API，无法测试'; return; }
+    r5.className='val warn'; r5.textContent='请求中…请在弹窗点"允许"';
+    navigator.mediaDevices.getUserMedia({video:true, audio:false})
+      .then(function(s){ r5.className='val ok'; r5.textContent='✅ 摄像头可用！可以回去用手势了'; s.getTracks().forEach(function(t){t.stop();}); })
+      .catch(function(e){ r5.className='val no'; r5.textContent='❌ 失败：'+(e.name||e.message); });
+  }
+</script>
+</body>
+</html>
