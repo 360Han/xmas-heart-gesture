@@ -1202,7 +1202,10 @@
       } else if (/play\(\)|interrupted|AbortError/i.test(msg)) {
         detail = "摄像头画面启动失败（移动端浏览器兼容问题）。请再点一次「开启手势」重试；若仍失败，换用系统自带浏览器（Safari / Chrome）打开本链接。";
       } else if (/aborted|module|wasm|WebAssembly/i.test(msg)) {
-        detail = "手势引擎在当前浏览器初始化失败——部分手机自带浏览器（QQ/UC/百度等）的内核兼容性不足。<br><b>建议：用系统自带浏览器打开本链接</b>——iPhone 用 Safari，安卓用 Chrome，再点「开启手势」。触摸手势在任意浏览器都可用。";
+        detail = "<b>手势引擎在当前浏览器跑不起来</b>（多为 QQ/UC/夸克/百度等浏览器内核不支持 WebAssembly）。<br><br>" +
+          "<b>解决办法：</b>点右上角「⋯」菜单 → 选「<b>在浏览器打开</b>」→ 用 <b>Chrome</b> 打开本链接：<br>" +
+          "<span style='color:#8dffd6;word-break:break-all'>https://360han.github.io/xmas-heart-gesture/</span><br><br>" +
+          "<span style='opacity:.7;font-size:11px'>技术信息：" + msg.slice(0, 120) + "</span>";
       } else {
         detail = "启动失败：" + msg;
       }
