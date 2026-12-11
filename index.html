@@ -147,6 +147,7 @@
 
 <div class="controls">
   <button class="btn btn-cam" id="btnCam">🤖 开启手势</button>
+  <button class="btn" id="btnPreview" style="display:none">👁 隐藏预览</button>
   <button class="btn btn-shape" id="btnShape">💙 变成爱心</button>
   <button class="btn" id="btnMode">✨ 星云绽放</button>
   <button class="btn" id="btnZoomOut" title="缩小">➖</button>
@@ -165,7 +166,7 @@
   <div id="camStatus">正在启动摄像头…</div>
 </div>
 
-<div id="gestureTip">✋ 张掌 星云 · ✊ 握拳 聚拢 · 👌 OK 换造型 · 🤏 捏合 缩放 · ☝️ 移动手 旋转 · 👋 挥手 烟花</div>
+<div id="gestureTip">✋ 张手放大 · ✊ 合手缩小 · 👌 OK 换造型 · ☝️ 移动手旋转 · 👋 挥手烟花</div>
 
 <div id="camError">
   <h3>⚠ 摄像头手势不可用</h3>
@@ -997,7 +998,13 @@
     var pinch = dist2(lm[4], lm[8]);                 // 拇指-食指尖距
     var palmX = (lm[0].x + lm[9].x) / 2;
     var palmY = (lm[0].y + lm[9].y) / 2;
-    var res = { name: "", palmX: palmX, palmY: palmY, pinch: pinch };
+    // 张开度：五指指尖到掌心的平均距离，用于连续缩放（张手放大/合手缩小）
+    var palmRef = dist2(lm[0], lm[9]) || 0.08;       // 手掌尺寸作归一化基准
+    var tips = [4, 8, 12, 16, 20];
+    var spreadSum = 0;
+    for (var ti = 0; ti < tips.length; ti++) spreadSum += dist2(lm[tips[ti]], lm[9]);
+    var spread = (spreadSum / tips.length) / palmRef; // 握拳约1.0，张掌约2.2
+    var res = { name: "", palmX: palmX, palmY: palmY, pinch: pinch, spread: spread, upper: upper };
 
     // 握拳优先：四指全屈时不可能是 OK（避免拇指搭在拳上被误判成圈）
     if (upper <= 1) res.name = "握拳";
@@ -1052,22 +1059,14 @@
       fn();
     }
 
-    if (name === "张掌" && held >= 3) {
-      fireOnce("spread", 0.8, function () {
-        if (mode !== "nebula") document.getElementById("btnMode").click();
-      });
-    } else if (name === "握拳" && held >= 3) {
-      fireOnce("fist", 0.8, function () {
-        if (mode !== "tree") document.getElementById("btnMode").click();
-      });
+    if (name === "张掌" || name === "握拳" || g.upper >= 3) {
+      // 张手放大 / 合手缩小：用张开度连续映射缩放，spread 约 1.0(握拳)→2.2(张掌)
+      var t = clamp((g.spread - 0.95) / 1.35, 0, 1);   // 归一化 0..1
+      var target = mix(ZOOM_MIN + 0.15, ZOOM_MAX * 0.62, t);
+      setZoom(mix(zoom, target, 0.16));
     } else if (name === "OK" && held >= 4) {
       fireOnce("ok", 1.2, function () { document.getElementById("btnShape").click(); });
-    } else if (name === "捏合") {
-      // 捏合间距映射缩放：间距越大越放大（平滑）
-      var target = clamp(0.4 + g.pinch * 12, 0.4, 3.2);
-      setZoom(mix(zoom, target, 0.12));
     } else if (name === "指向" && held >= 2) {
-      // 指向手势：重置缩放
       fireOnce("point", 1.0, function () { setZoom(1); });
     }
 
@@ -1192,6 +1191,8 @@
 
       gestureOn = true;
       camPanel.classList.add("show");
+      document.getElementById("btnPreview").style.display = "";
+      document.getElementById("btnPreview").textContent = "👁 隐藏预览";
       gestureTipEl.classList.add("show");
       var btn = document.getElementById("btnCam");
       btn.classList.add("active");
@@ -1232,6 +1233,7 @@
     if (camVideo) camVideo.srcObject = null;
     // 不 close Hands 实例：Emscripten 全局单例无法安全重建，保留以便再次开启时复用
     camPanel.classList.remove("show");
+    document.getElementById("btnPreview").style.display = "none";
     gestureTipEl.classList.remove("show");
     var btn = document.getElementById("btnCam");
     btn.classList.remove("active");
@@ -1394,6 +1396,10 @@
     if (gestureOn) stopGesture(); else startGesture();
   });
   document.getElementById("camClose").addEventListener("click", function (e) { e.stopPropagation(); stopGesture(); });
+  document.getElementById("btnPreview").addEventListener("click", function () {
+    var showing = camPanel.classList.toggle("show");
+    this.textContent = showing ? "👁 隐藏预览" : "👁 显示预览";
+  });
   document.getElementById("camErrorClose").addEventListener("click", function () { errBox.classList.remove("show"); });
   camPanel.addEventListener("pointerdown", function (e) { e.stopPropagation(); });
   window.addEventListener("keydown", function (e) {
