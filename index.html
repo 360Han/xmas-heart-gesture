@@ -129,6 +129,25 @@
     pointer-events: none; display: none; text-align: center;
   }
   #gestureTip.show { display: block; }
+  /* 实时诊断面板：显示真实连接与识别状态 */
+  #diagPanel {
+    position: fixed; top: clamp(14px, 3vh, 26px); right: 14px; z-index: 12;
+    width: min(300px, 74vw); max-height: 74vh; overflow: auto;
+    background: rgba(4, 12, 30, .95); border: 1px solid rgba(120, 220, 255, .4);
+    border-radius: 12px; padding: 12px 14px; display: none;
+    box-shadow: 0 12px 44px rgba(0,0,0,.6);
+    font-family: ui-monospace, "SF Mono", Consolas, monospace; font-size: 11px; line-height: 1.65;
+  }
+  #diagPanel.show { display: block; }
+  #diagPanel h4 { color:#8dffd6; font-size:12px; margin-bottom:8px; font-family:inherit; }
+  #diagPanel .row { display:flex; justify-content:space-between; gap:8px; border-bottom:1px solid rgba(255,255,255,.06); padding:2px 0; }
+  #diagPanel .k { color:#7fb0d8; flex-shrink:0; }
+  #diagPanel .v { color:#e8f4ff; text-align:right; word-break:break-all; }
+  #diagPanel .v.good { color:#7dffc4; } #diagPanel .v.bad { color:#ff9fb0; }
+  #diagPanel button { margin-top:8px; padding:5px 12px; border-radius:8px; cursor:pointer;
+    border:1px solid rgba(255,180,190,.5); background:rgba(255,100,130,.15); color:#ffd9e0; font-size:11px; }
+  #btnDiag { position: fixed; top: clamp(42px, 6vh, 58px); right: 14px; z-index: 11;
+    padding:6px 12px; font-size:11px; }
   @media (max-width: 760px) {
     .controls { gap: 6px; bottom: 42px; }
     .btn { padding: 8px 10px; font-size: 11px; letter-spacing: 0; }
@@ -144,6 +163,13 @@
 <canvas id="fx"></canvas>
 <div class="vignette"></div>
 <div class="badge" id="badge">✦ 100,000 粒子 · WebGL</div>
+<button class="btn" id="btnDiag">🔧 诊断</button>
+<div id="diagPanel">
+  <h4>🔧 实时连接诊断</h4>
+  <div id="diagRows">加载中…</div>
+  <button id="diagCopy">📋 复制诊断信息</button>
+  <button id="diagClose">关闭</button>
+</div>
 
 <div class="controls">
   <button class="btn btn-cam" id="btnCam">🤖 开启手势</button>
@@ -1095,8 +1121,10 @@
 
   // MediaPipe onResults 回调
   function onHandResults(results) {
+    resultsCount++;
     var lm = results.multiHandLandmarks && results.multiHandLandmarks[0];
     if (lm) {
+      handsSeenCount++;
       handDetected = true;
       handSeenAt = time;
       var g = classifyGesture(lm);
@@ -1118,6 +1146,7 @@
 
   // 摄像头逐帧识别循环
   var sendBusy = false, sendErrors = 0, framesSent = 0;
+  var resultsCount = 0, handsSeenCount = 0, lastError = "无";
   function pumpCamera() {
     if (!gestureOn || !handsInstance) return;
     // 必须等上一帧 send 完成再发下一帧，否则 MediaPipe 会堆积失败
@@ -1127,6 +1156,7 @@
         sendBusy = false; framesSent++;
       }).catch(function (e) {
         sendBusy = false; sendErrors++;
+        lastError = String(e && e.message || e).slice(0, 160);
         if (sendErrors <= 5) setCamStatus("⏳ 模型加载中…(" + sendErrors + ")");
         else setCamStatus("⚠ 帧处理失败(" + sendErrors + ")：" + String(e && e.message || e).slice(0, 50));
       });
@@ -1239,6 +1269,7 @@
       gestureStarting = false;
       clearTimeout(gestureWatchdog);
       var msg = String(err && err.message || err);
+      lastError = msg.slice(0, 200);
       // 模型初始化失败会损坏 Emscripten 全局单例，本页无法恢复：自动刷新一次重试
       if (msg.indexOf("__NEED_RELOAD__") === 0) {
         var tried = sessionStorage.getItem("gestureReloaded");
@@ -1450,6 +1481,62 @@
   });
   document.getElementById("camErrorClose").addEventListener("click", function () { errBox.classList.remove("show"); });
   camPanel.addEventListener("pointerdown", function (e) { e.stopPropagation(); });
+
+  // ---------- 实时诊断面板（把手机上的真实状态全部显示出来） ----------
+  var diagPanel = document.getElementById("diagPanel");
+  var diagRows = document.getElementById("diagRows");
+  var diagText = "";
+  function diagInfo() {
+    var url = location.href;
+    var safe = window.isSecureContext;
+    var api = !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
+    var camOk = !!(camStream && camStream.getTracks().length && camStream.getTracks()[0].readyState === "live");
+    var vReady = camVideo ? camVideo.readyState : -1;
+    var vSize = camVideo ? (camVideo.videoWidth + "x" + camVideo.videoHeight) : "-";
+    return [
+      ["页面网址", url.slice(0, 60)],
+      ["安全上下文", safe ? "✅ 是" : "❌ 否（摄像头会被禁）", safe ? "good" : "bad"],
+      ["摄像头API", api ? "✅ 存在" : "❌ 不存在", api ? "good" : "bad"],
+      ["浏览器内核", navigator.userAgent.slice(0, 46)],
+      ["模型来源", modelUseCDN ? "国内CDN" : "同源模型文件"],
+      ["hands.js", HandsCtor ? "✅ 已加载" : "❌ 未加载", HandsCtor ? "good" : "bad"],
+      ["手势实例", handsInstance ? "✅ 已创建" : "❌ 未创建", handsInstance ? "good" : "bad"],
+      ["摄像头流", camOk ? "✅ 活跃" : "❌ 未开", camOk ? "good" : "bad"],
+      ["视频就绪", "readyState=" + vReady + " 尺寸=" + vSize],
+      ["已送帧数", framesSent + " 帧"],
+      ["识别回调", resultsCount + " 次", resultsCount > 0 ? "good" : ""],
+      ["检测到手", handsSeenCount + " 帧", handsSeenCount > 0 ? "good" : ""],
+      ["发送失败", sendErrors + " 次", sendErrors === 0 ? "good" : "bad"],
+      ["当前手势", handDetected ? gestureName : "未检测到手"],
+      ["最后错误", lastError.slice(0, 70), lastError === "无" ? "good" : "bad"]
+    ];
+  }
+  function renderDiag() {
+    if (!diagPanel.classList.contains("show")) return;
+    var rows = diagInfo();
+    var html = "", text = ["=== 粒子圣诞树手势诊断 ===", "时间: " + new Date().toLocaleString()];
+    for (var i = 0; i < rows.length; i++) {
+      html += '<div class="row"><span class="k">' + rows[i][0] + '</span><span class="v ' + (rows[i][2] || "") + '">' + rows[i][1] + '</span></div>';
+      text.push(rows[i][0] + ": " + rows[i][1]);
+    }
+    diagRows.innerHTML = html;
+    diagText = text.join("\n");
+  }
+  document.getElementById("btnDiag").addEventListener("click", function () {
+    diagPanel.classList.toggle("show");
+    renderDiag();
+  });
+  document.getElementById("diagClose").addEventListener("click", function () { diagPanel.classList.remove("show"); });
+  document.getElementById("diagCopy").addEventListener("click", function () {
+    renderDiag();
+    var ta = document.createElement("textarea");
+    ta.value = diagText; document.body.appendChild(ta); ta.select();
+    try { document.execCommand("copy"); } catch (e) {}
+    document.body.removeChild(ta);
+    this.textContent = "✅ 已复制";
+    var self = this; setTimeout(function () { self.textContent = "📋 复制诊断信息"; }, 1500);
+  });
+  setInterval(renderDiag, 1000);
   window.addEventListener("keydown", function (e) {
     if (e.key === "t" || e.key === "T") document.getElementById("btnMode").click();
     if (e.key === "a" || e.key === "A") document.getElementById("btnShape").click();
