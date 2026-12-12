@@ -1127,7 +1127,8 @@
         sendBusy = false; framesSent++;
       }).catch(function (e) {
         sendBusy = false; sendErrors++;
-        setCamStatus("⚠ 帧处理失败(" + sendErrors + ")：" + String(e && e.message || e).slice(0, 50));
+        if (sendErrors <= 5) setCamStatus("⏳ 模型加载中…(" + sendErrors + ")");
+        else setCamStatus("⚠ 帧处理失败(" + sendErrors + ")：" + String(e && e.message || e).slice(0, 50));
       });
     }
     camRaf = requestAnimationFrame(pumpCamera);
@@ -1214,16 +1215,9 @@
           minDetectionConfidence: 0.3, minTrackingConfidence: 0.3
         });
         inst.onResults(onHandResults);
-        try {
-          await Promise.race([
-            inst.initialize(),
-            new Promise(function (_, rej) { setTimeout(function () { rej(new Error("模型初始化超时（60秒），手机加载大模型较慢，请保持页面打开稍候")); }, 60000); })
-          ]);
-        } catch (ie) {
-          // 初始化失败：Emscripten 全局模块已损坏，无法在本页面重建，需刷新页面
-          inst = null;
-          throw new Error("__NEED_RELOAD__:" + (ie && ie.message || ie));
-        }
+        // 关键：不 await initialize()！它在部分手机浏览器上永久挂起。
+        // MediaPipe 会在首次 send() 帧时自动完成初始化，所以直接启动送帧循环即可。
+        inst.initialize().catch(function () {});
         handsInstance = inst;
       }
       handsReady = true;
@@ -1236,7 +1230,7 @@
       var btn = document.getElementById("btnCam");
       btn.classList.add("active");
       btn.textContent = "🤖 关闭手势";
-      setCamStatus("✦ 手势已启动");
+      setCamStatus("✦ 手势已启动 · 模型后台加载中，把手放进画面即可");
       sessionStorage.removeItem("gestureReloaded"); // 成功后清除标记，允许后续失败时再自动恢复一次
       camRaf = requestAnimationFrame(pumpCamera);
       gestureStarting = false;
